@@ -1,0 +1,119 @@
+server:
+  port: ${SERVER_PORT:8089}
+  servlet:
+    context-path: /
+
+spring:
+  application:
+    name: DIALOG-SERVICE
+
+  datasource:
+    url: jdbc:postgresql://localhost:5434/dialogs_db
+    username: postgres
+    password: postgres
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: none
+    show-sql: true
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+
+  liquibase:
+    change-log: classpath:db/changelog/db.changelog-master.yaml
+    enabled: true
+
+  kafka:
+    producer:
+      bootstrap-servers: localhost:9094
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+
+
+  rest:
+    client:
+      timeout:
+        connect: 2s
+        read: 5s
+
+
+client:
+  auth:
+    url: ${AUTH_SERVICE_URL:http://localhost:8081}
+    timeout: 5000
+
+jwt:
+  secret: bXlTZWNyZXRLZXlGb3JKV1RUb2tlbkdlbmVyYXRpb25NaW5pbXVtMjU2Qml0c0xvbmdCYXNlNjRFbmNvZGVkPT0=
+  expiration: ${JWT_EXPIRATION:86400000}
+
+cache:
+  tokens:
+    ttl: 300
+    max-size: 1000
+
+logging:
+  level:
+    ru.skillbox.socialnetwork.dialog: DEBUG
+    org.springframework.security: INFO
+
+    org.springframework.boot.autoconfigure.BeanPostProcessorChecker: WARN
+
+    org.springframework.cloud.loadbalancer: INFO
+    org.springframework.cloud.client.loadbalancer: INFO
+    org.springframework.cloud.commons: INFO
+
+    com.netflix.eureka: INFO
+    com.netflix.discovery: INFO
+
+
+    feign: INFO
+
+    org.hibernate: WARN
+    org.hibernate.SQL: DEBUG
+    org.hibernate.type.descriptor.sql: TRACE
+
+    org.springframework: WARN
+    org.springframework.beans: WARN
+    org.springframework.context: WARN
+
+    org.apache.kafka: WARN
+    org.springframework.kafka: INFO
+
+    liquibase: INFO
+
+    root: INFO
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://89.111.153.92:8761/eureka/
+    register-with-eureka: true
+    fetch-registry: true
+  instance:
+    prefer-ip-address: true
+    instance-id: ${spring.application.name}:${server.port}
+
+
+auth:
+  service:
+    url: http://auth-service:8080
+
+feign:
+  client:
+    config:
+      default:
+        connectTimeout: 5000
+        readTimeout: 5000
+        loggerLevel: basic
+  okhttp:
+    enabled: true
+
+
+app:
+  integration:
+    auth-service-url: http://localhost:8080/api/v1/auth/validate
+  kafka:
+    kafkaNotificationTopic: "NOTIFICATION"
+    kafkaNotificationGroupId: "notification-group-id"

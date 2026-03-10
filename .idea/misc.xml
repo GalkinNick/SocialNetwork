@@ -7,6 +7,7 @@
         <option value="$PROJECT_DIR$/../gateway1/pom.xml" />
         <option value="$PROJECT_DIR$/../eureka/pom.xml" />
         <option value="$PROJECT_DIR$/../mc-dialog/pom.xml" />
+        <option value="$PROJECT_DIR$/Services/mc-dialog/pom.xml" />
       </list>
     </option>
   </component>

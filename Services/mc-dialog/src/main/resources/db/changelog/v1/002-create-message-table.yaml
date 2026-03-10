@@ -1,0 +1,69 @@
+databaseChangeLog:
+    - changeSet:
+      id: 002-create-message-table
+      author: myName
+      changes:
+        - createTable:
+            tableName: messages
+            columns:
+              - column:
+                  name: id
+                  type: UUID
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: dialog_id
+                  type: UUID
+                  constraints:
+                    nullable: false
+              - column:
+                  name: send_time
+                  type: TIMESTAMP WITH TIME ZONE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: message_text
+                  type: TEXT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: conversation_partner_1
+                  type: UUID
+                  constraints:
+                    nullable: false
+              - column:
+                  name: conversation_partner_2
+                  type: UUID
+                  constraints:
+                    nullable: false
+              - column:
+                  name: read_status
+                  type: VARCHAR(10)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: stub_date
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: true
+              - column:
+                  name: date
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: true
+
+        - addForeignKeyConstraint:
+            baseTableName: messages
+            baseColumnNames: dialog_id
+            referencedTableName: dialogs
+            referencedColumnNames: id
+            constraintName: fk_messages_dialogs
+            onDelete: CASCADE
+            onUpdate: CASCADE
+
+        - addCheckConstraint:
+            tableName: messages
+            constraintName: chk_messages_read_status
+            condition: "read_status IN ('SENT', 'READ')"
