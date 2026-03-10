@@ -1,0 +1,161 @@
+server:
+  port: 8084
+
+spring:
+  application:
+    name: gateway
+  cloud:
+    gateway:
+      # Автоматическое обнаружение сервисов через Eureka
+      discovery:
+        locator:
+          enabled: true
+          lower-case-service-id: true
+
+      # Глобальные настройки CORS для фронтенда
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOrigins:
+              - "http://localhost:3000"      # React dev server
+              - "http://localhost:5173"      # Vite dev server
+              - "http://89.111.153.92:8088"  # Production frontend
+            allowedMethods:
+              - GET
+              - POST
+              - PUT
+              - DELETE
+              - PATCH
+              - OPTIONS
+            allowedHeaders: "*"
+            allowCredentials: true
+
+      # Явные маршруты к микросервисам
+      # Формат URI: lb://SERVICE-NAME (lb = load balanced через Eureka)
+      routes:
+        # ═══════════════════════════════════════════════════════
+        # AUTH SERVICE - Аутентификация и авторизация
+        # ═══════════════════════════════════════════════════════
+        - id: auth-service-route
+          uri: lb://AUTH-SERVICE
+          predicates:
+            - Path=/api/v1/auth/**
+          filters:
+            - StripPrefix=0
+
+        # ═══════════════════════════════════════════════════════
+        # ACCOUNT SERVICE - Профили пользователей
+        # ═══════════════════════════════════════════════════════
+        - id: account-service-route
+          uri: lb://ACCOUNT-SERVICE
+          predicates:
+            - Path=/api/v1/account/**
+          filters:
+            - StripPrefix=0
+
+        # ═══════════════════════════════════════════════════════
+        # NOTIFICATION SERVICE - Уведомления
+        # ═══════════════════════════════════════════════════════
+        - id: notification-service-route
+          uri: lb://NOTIFICATION-SERVICE
+          predicates:
+            - Path=/api/v1/notifications/**
+          filters:
+            - StripPrefix=0
+
+        # ═══════════════════════════════════════════════════════
+        # INTEGRATION SERVICE - Интеграции
+        # ═══════════════════════════════════════════════════════
+        - id: integration-service-route
+          uri: lb://INTEGRATION-SERVICE
+          predicates:
+            - Path=/api/v1/integrations/**
+          filters:
+            - StripPrefix=0
+
+        # ═══════════════════════════════════════════════════════
+        # DIALOG SERVICE - Личные сообщения и диалоги
+        # ═══════════════════════════════════════════════════════
+        - id: dialog-service-route
+          uri: lb://DIALOG-SERVICE
+          predicates:
+            - Path=/api/v1/dialogs/**
+            - Path=/chat.sendMessage/**
+          filters:
+            - StripPrefix=0
+
+        # ═══════════════════════════════════════════════════════
+        # FRIEND SERVICE - Друзья и подписки
+        # ═══════════════════════════════════════════════════════
+        - id: friend-service-route
+          uri: lb://FRIEND-SERVICE
+          predicates:
+            - Path=/api/v1/friends/**
+          filters:
+            - StripPrefix=0
+
+        # ═══════════════════════════════════════════════════════
+        # POST SERVICE - Посты/публикации
+        # ═══════════════════════════════════════════════════════
+        - id: post-service-route
+          uri: lb://POST-SERVICE
+          predicates:
+            - Path=/api/v1/post/**
+          filters:
+            - StripPrefix=0
+
+
+
+
+
+        # Добавляй новые маршруты по этому шаблону:
+        # - id: имя-маршрута
+        #   uri: lb://ИМЯ-СЕРВИСА-В-EUREKA
+        #   predicates:
+        #     - Path=/api/v1/путь/**
+        #   filters:
+        #     - StripPrefix=0
+
+# ═══════════════════════════════════════════════════════════════
+# EUREKA CLIENT - Регистрация в Service Discovery
+# ═══════════════════════════════════════════════════════════════
+eureka:
+  client:
+    serviceUrl:
+      defaultZone: ${EUREKA_CLIENT_SERVICEURL_DEFAULTZONE:http://localhost:8761/eureka}
+  instance:
+    prefer-ip-address: true
+    instance-id: ${spring.application.name}:${random.uuid}
+
+# ═══════════════════════════════════════════════════════════════
+# ACTUATOR and PROMETHEUS- Мониторинг и health-checks
+# ═══════════════════════════════════════════════════════════════
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+      base-path: /actuator
+  endpoint:
+    health:
+      show-details: always
+    gateway:
+      enabled: true # Эндпоинт /actuator/gateway/routes для просмотра маршрутов
+    prometheus:
+      enabled: true
+  prometheus:
+    metrics:
+      export:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+
+# ═══════════════════════════════════════════════════════════════
+# LOGGING - Для отладки маршрутизации
+# ═══════════════════════════════════════════════════════════════
+logging:
+  level:
+    org.springframework.cloud.gateway: DEBUG
+    reactor.netty: INFO

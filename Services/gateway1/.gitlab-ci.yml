@@ -1,0 +1,209 @@
+# GitLab CI/CD Pipeline для Gateway Microservice
+# Документация: https://docs.gitlab.com/ee/ci/yaml/
+
+# Определяем стадии пайплайна
+stages:
+  - build
+  - package
+  - deploy
+
+# Глобальные переменные
+variables:
+  MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository"
+  DOCKER_DRIVER: overlay2
+  DOCKER_TLS_CERTDIR: ""
+  # Docker Hub образ (формат: username/repository)
+  DOCKER_IMAGE: $DOCKER_HUB_USER/mc-gateway
+  IMAGE_TAG: $CI_COMMIT_SHORT_SHA
+
+# Кеширование Maven зависимостей между пайплайнами
+cache:
+  key: ${CI_COMMIT_REF_SLUG}
+  paths:
+    - .m2/repository/
+
+# Базовый образ для Java/Maven job'ов
+.maven-job:
+  image: maven:3.9.6-eclipse-temurin-21
+  before_script:
+    - echo "Maven version:" && mvn --version
+    - echo "Java version:" && java --version
+
+# ==================== BUILD STAGE ====================
+
+# Проверка компиляции для merge requests
+build-check:
+  extends: .maven-job
+  stage: build
+  script:
+    - echo "🔨 Проверка компиляции проекта..."
+    - mvn clean compile -DskipTests
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
+# ==================== PACKAGE STAGE ====================
+
+# Сборка JAR артефакта
+package-jar:
+  extends: .maven-job
+  stage: package
+  script:
+    - echo "📦 Сборка JAR файла..."
+    - mvn package -DskipTests
+    - echo "JAR файл создан:"
+    - ls -la target/*.jar
+  artifacts:
+    paths:
+      - target/*.jar
+    expire_in: 1 week
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_BRANCH == "develop"
+
+# Сборка Docker образа (использует Docker socket хоста)
+docker-build:
+  stage: package
+  image: docker:24
+  variables:
+    DOCKER_HOST: unix:///var/run/docker.sock
+  before_script:
+    - echo "🔐 Авторизация в Docker Hub..."
+    # Очищаем переменные от возможных переносов строк
+    - export DOCKER_HUB_USER=$(echo "$DOCKER_HUB_USER" | tr -d '\n\r ')
+    - export DOCKER_HUB_TOKEN=$(echo "$DOCKER_HUB_TOKEN" | tr -d '\n\r')
+    - export CLEAN_IMAGE="${DOCKER_HUB_USER}/mc-gateway"
+    - echo "$DOCKER_HUB_TOKEN" | docker login -u "$DOCKER_HUB_USER" --password-stdin
+  script:
+    - echo "🐳 Сборка Docker образа..."
+    - echo "Image - ${CLEAN_IMAGE}:${CI_COMMIT_SHORT_SHA}"
+    - docker build -t "${CLEAN_IMAGE}:${CI_COMMIT_SHORT_SHA}" -t "${CLEAN_IMAGE}:latest" .
+    - echo "📤 Push образа в Docker Hub..."
+    - docker push "${CLEAN_IMAGE}:${CI_COMMIT_SHORT_SHA}"
+    - docker push "${CLEAN_IMAGE}:latest"
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_BRANCH == "develop"
+  needs:
+    - job: package-jar
+      artifacts: false
+
+# ==================== DEPLOY STAGE ====================
+
+# Деплой на dev окружение
+deploy-dev:
+  stage: deploy
+  image: alpine:latest
+  before_script:
+    - apk add --no-cache openssh-client
+    - eval $(ssh-agent -s)
+    - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add -
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - ssh-keyscan -H $DEV_SERVER_HOST >> ~/.ssh/known_hosts 2>/dev/null
+    # Очищаем переменные
+    - export DOCKER_HUB_USER=$(echo "$DOCKER_HUB_USER" | tr -d '\n\r ')
+    - export DEPLOY_IMAGE="${DOCKER_HUB_USER}/mc-gateway:${CI_COMMIT_SHORT_SHA}"
+  script:
+    - echo "🚀 Деплой на DEV сервер..."
+    - echo "Deploying image - $DEPLOY_IMAGE"
+    - |
+      ssh $DEV_SERVER_USER@$DEV_SERVER_HOST << ENDSSH
+        set -e
+        echo "📥 Pulling image: $DEPLOY_IMAGE"
+        docker pull $DEPLOY_IMAGE
+        
+        echo "🛑 Stopping old container..."
+        docker stop mc-gateway || true
+        docker rm mc-gateway || true
+        
+        echo "🚀 Starting new container..."
+        docker run -d \
+          --name mc-gateway \
+          --restart always \
+          --network social-network-net \
+          -p 8084:8084 \
+          -e EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://eureka-server:8761/eureka \
+          -e SPRING_PROFILES_ACTIVE=prod \
+          $DEPLOY_IMAGE
+        
+        echo "🧹 Cleaning up old images..."
+        docker image prune -f
+        
+        echo "✅ DEV деплой завершён!"
+        docker ps | grep mc-gateway
+      ENDSSH
+  environment:
+    name: development
+    url: http://$DEV_SERVER_HOST:8084
+  rules:
+    - if: $CI_COMMIT_BRANCH == "develop"
+      when: manual
+  needs:
+    - docker-build
+
+# Деплой на production
+deploy-prod:
+  stage: deploy
+  image: alpine:latest
+  before_script:
+    - apk add --no-cache openssh-client
+    - eval $(ssh-agent -s)
+    - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add -
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - ssh-keyscan -H $DEV_SERVER_HOST >> ~/.ssh/known_hosts 2>/dev/null
+    # Очищаем переменные
+    - export DOCKER_HUB_USER=$(echo "$DOCKER_HUB_USER" | tr -d '\n\r ')
+    - export DEPLOY_IMAGE="${DOCKER_HUB_USER}/mc-gateway:${CI_COMMIT_SHORT_SHA}"
+  script:
+    - echo "🚀 Деплой на PRODUCTION сервер..."
+    - echo "Deploying image - $DEPLOY_IMAGE"
+    - |
+      ssh $DEV_SERVER_USER@$DEV_SERVER_HOST << ENDSSH
+        set -e
+        echo "📥 Pulling image: $DEPLOY_IMAGE"
+        docker pull $DEPLOY_IMAGE
+        
+        echo "🛑 Stopping old container..."
+        docker stop mc-gateway || true
+        docker rm mc-gateway || true
+        
+        echo "🚀 Starting new container..."
+        docker run -d \
+          --name mc-gateway \
+          --restart always \
+          --network social-network-net \
+          -p 8084:8084 \
+          -e EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://eureka-server:8761/eureka \
+          -e SPRING_PROFILES_ACTIVE=prod \
+          $DEPLOY_IMAGE
+        
+        echo "🧹 Cleaning up old images..."
+        docker image prune -f
+        
+        echo "✅ Production деплой завершён!"
+        docker ps | grep mc-gateway
+      ENDSSH
+  environment:
+    name: production
+    url: http://$DEV_SERVER_HOST:8084
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+  needs:
+    - docker-build
+
+# ==================== OPTIONAL JOBS ====================
+
+# Сканирование безопасности зависимостей
+dependency-check:
+  extends: .maven-job
+  stage: build
+  script:
+    - echo "🔒 Проверка уязвимостей в зависимостях..."
+    - mvn dependency-check:check || true
+  allow_failure: true
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+

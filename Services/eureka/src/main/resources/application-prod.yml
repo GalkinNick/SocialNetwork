@@ -1,0 +1,55 @@
+spring:
+  application:
+    name: eureka-server
+
+server:
+  port: ${SERVER_PORT:8761}
+  servlet:
+    context-path: /
+
+# ═══════════════════════════════════════════════════════════════
+# EUREKA SERVER CONFIGURATION (PRODUCTION)
+# ═══════════════════════════════════════════════════════════════
+eureka:
+  instance:
+    hostname: ${EUREKA_INSTANCE_HOSTNAME:localhost}
+    prefer-ip-address: true
+    ip-address: ${EUREKA_INSTANCE_IP:}
+  server:
+    # Self-preservation включен для production
+    enable-self-preservation: true
+
+    # Таймауты для heartbeat (для production можно увеличить)
+    lease-renewal-interval-in-seconds: 30
+    lease-expiration-duration-in-seconds: 90
+
+    # Период очистки реестра неживых инстансов
+    eviction-interval-timer-in-ms: 60000
+  client:
+    # Eureka Server сам не регистрируется и не ищет других сервисов
+    register-with-eureka: false
+    fetch-registry: false
+    serviceUrl:
+      defaultZone: ${EUREKA_CLIENT_SERVICEURL_DEFAULTZONE:http://localhost:8761/eureka/}
+
+# ═══════════════════════════════════════════════════════════════
+# ACTUATOR - Health checks и мониторинг
+# ═══════════════════════════════════════════════════════════════
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: when-authorized
+
+# ═══════════════════════════════════════════════════════════════
+# LOGGING - Логирование для production
+# ═══════════════════════════════════════════════════════════════
+logging:
+  level:
+    com.netflix.eureka: WARN
+    com.netflix.discovery: WARN
+    root: INFO
+
